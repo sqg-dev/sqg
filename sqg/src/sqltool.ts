@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve } from "node:path";
 import consola, { LogLevels } from "consola";
+import { uniqBy } from "es-toolkit/array";
 import { escapeRegExp, pascalCase } from "es-toolkit/string";
 import Handlebars from "handlebars";
 import YAML from "yaml";
@@ -137,6 +138,8 @@ export class SqlQueryHelper {
     public query: SQLQuery,
     public generator: Generator,
     public statement: SqlQueryStatement,
+    /** Name of the shared row type, where the generator emits one for `:result=`. */
+    public namedResultType?: string,
   ) {}
 
   get id(): string {
@@ -353,14 +356,29 @@ function generateSourceFile(
         }))
       : [];
 
+  const className = generator.getClassName(name);
+  const namedResultTypes = generator.namedResultTypes(
+    queries,
+    new Set([className, ...tableHelpers.flatMap((t) => [t.className, t.rowTypeName])]),
+  );
+  const queryHelpers = queries.map(
+    (q) => new SqlQueryHelper(q, generator, generator.getStatement(q), namedResultTypes.get(q)),
+  );
+  // One declaration per name; assignResultTypeNames ensures equal shapes.
+  const resultTypes = uniqBy(
+    queryHelpers.filter((q) => q.namedResultType),
+    (q) => q.namedResultType,
+  );
+
   const result = template(
     {
       generatedComment: GENERATED_FILE_COMMENT,
       migrations,
-      queries: queries.map((q) => new SqlQueryHelper(q, generator, generator.getStatement(q))),
+      queries: queryHelpers,
+      resultTypes,
       tables: tableHelpers,
       attachers,
-      className: generator.getClassName(name),
+      className,
       projectName,
       config,
     },
@@ -742,6 +760,13 @@ export function assignResultTypeNames(
   type Group = { queries: SQLQuery[] };
   const groups = new Map<string, Group>();
 
+  // The same queries are introspected once per engine; don't keep names from
+  // an earlier engine, whose shapes may differ.
+  for (const q of queries) {
+    q.resultTypeName = undefined;
+    q.namedResultType = undefined;
+  }
+
   const eligible = queries.filter(
     (q) => q.isQuery && !q.isPluck && !q.skipGenerateFunction && q.columns.length > 0,
   );
@@ -836,6 +861,7 @@ export function assignResultTypeNames(
       claim(resolved, shape, offender, `:result=${resolved}`);
       for (const q of group.queries) {
         q.resultTypeName = resolved;
+        q.namedResultType = resolved;
       }
       continue;
     }
@@ -868,6 +894,34 @@ export function assignResultTypeNames(
   }
 
   return hints;
+}
+
+/** Messages for `:result=` modifiers that have no effect on any generated code. */
+export function findIgnoredResultModifiers(
+  queries: SQLQuery[],
+  generators: string[],
+  projectDir: string = process.cwd(),
+): string[] {
+  const describe = (q: SQLQuery) =>
+    `':result=${q.resultTypeOverride}' on '${q.id}' (${displayPath(q.filename, projectDir)}:${q.line})`;
+  const annotated = queries.filter((q) => q.resultTypeOverride);
+  if (annotated.length === 0) return [];
+
+  // One supporting generator is enough: a file shared between languages has to
+  // carry the modifier for that one.
+  if (!generators.some((g) => getGenerator(g).supportsNamedResults())) {
+    return [
+      `${annotated.map(describe).join(", ")} has no effect: not supported by ${generators.join(", ")}.`,
+    ];
+  }
+  return annotated
+    .filter((q) => !q.isQuery || q.isPluck)
+    .map(
+      (q) =>
+        `${describe(q)} has no effect: ${
+          q.isPluck ? "a ':pluck' query returns no row type" : "only QUERY blocks have a row type"
+        }.`,
+    );
 }
 
 /** Show paths relative to the project root when it's inside the tree; otherwise fall back to absolute. */
@@ -1279,6 +1333,14 @@ export async function processProjectFromConfig(
           );
         }
 
+        for (const message of findIgnoredResultModifiers(
+          queries,
+          sql.gen.map((g) => g.generator),
+          projectDir,
+        )) {
+          consola.warn(message);
+        }
+
         // Auto-scope sources to this file: a postgres source's runtime
         // attach<Source>() helper is only emitted when this file's SQL actually
         // references the source — either via a `:source=<name>` BASELINE block
@@ -1333,7 +1395,10 @@ export async function processProjectFromConfig(
 
             validateQueries(queries);
             const hints = assignResultTypeNames(queries, tables, projectDir);
-            for (const hint of hints) {
+            const supportsNaming = gens.some((g) =>
+              getGenerator(g.generator).supportsNamedResults(),
+            );
+            for (const hint of supportsNaming ? hints : []) {
               if (ui) ui.hint(hint.message);
               else consola.info(hint.message);
             }

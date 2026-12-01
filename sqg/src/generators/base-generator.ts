@@ -52,6 +52,12 @@ export abstract class BaseGenerator implements Generator {
   supportsAppenders(_engine: DbEngine): boolean {
     return false;
   }
+  supportsNamedResults(): boolean {
+    return false;
+  }
+  namedResultTypes(_queries: SQLQuery[], _takenNames: Set<string>): Map<SQLQuery, string> {
+    return new Map();
+  }
   functionReturnType(query: SQLQuery): string {
     if (query.isOne) {
       return this.rowType(query);

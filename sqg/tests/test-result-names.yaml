@@ -1,0 +1,18 @@
+version: 1
+
+name: test-result-names
+
+sql:
+  - files:
+      - test-result-names.sql
+    gen:
+      - generator: typescript/sqlite
+        output: /tmp/result-names/better-sqlite3/
+      - generator: typescript/sqlite/node
+        output: /tmp/result-names/node/
+      - generator: typescript/sqlite/libsql
+        output: /tmp/result-names/libsql/
+      - generator: typescript/sqlite/turso
+        output: /tmp/result-names/turso/
+      - generator: typescript/duckdb
+        output: /tmp/result-names/duckdb/

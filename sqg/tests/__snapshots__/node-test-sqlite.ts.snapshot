@@ -8,6 +8,8 @@ interface RunResult {
   lastInsertRowid: number;
 }
 
+export type UserSummary = { name: string; email: string | null };
+
 export class TestSqlite {
   private statements = new Map<string, StatementSync>();
 
@@ -207,18 +209,18 @@ export class TestSqlite {
     );
     return stmt.get() as { class: string; type: string } | undefined;
   }
-  userSummaryOne(): { name: string; email: string | null }[] {
+  userSummaryOne(): UserSummary[] {
     const stmt = this.prepare(
       "userSummaryOne",
       `SELECT name, email FROM users WHERE id = '1';`,
     );
-    return stmt.all() as { name: string; email: string | null }[];
+    return stmt.all() as UserSummary[];
   }
-  userSummaryAll(): { name: string; email: string | null }[] {
+  userSummaryAll(): UserSummary[] {
     const stmt = this.prepare(
       "userSummaryAll",
       "SELECT name, email FROM users;",
     );
-    return stmt.all() as { name: string; email: string | null }[];
+    return stmt.all() as UserSummary[];
   }
 }

@@ -8,6 +8,8 @@ interface RunResult {
   lastInsertRowid: number;
 }
 
+export type StreamRow = { id: number; stream: string | null };
+
 export class TestSqliteInference {
   private statements = new Map<string, StatementSync>();
 
@@ -153,22 +155,22 @@ left join conversations n on n.id = c.id + 1;`,
     const rows = stmt.all(q) as Record<string, number | null>[];
     return rows.map((row) => Object.values(row)[0] as number | null);
   }
-  streamRows(stream: string): { id: number; stream: string | null }[] {
+  streamRows(stream: string): StreamRow[] {
     const stmt = this.prepare(
       "streamRows",
       `select c.id, cast(s.stream as text) as stream
 from conversations c join conversation_streams s on s.id = c.id
 where s.stream = ?;`,
     );
-    return stmt.all(stream) as { id: number; stream: string | null }[];
+    return stmt.all(stream) as StreamRow[];
   }
-  streamRowsByIds(ids: string): { id: number; stream: string | null }[] {
+  streamRowsByIds(ids: string): StreamRow[] {
     const stmt = this.prepare(
       "streamRowsByIds",
       `select c.id, cast(s.stream as text) as stream
 from conversations c join conversation_streams s on s.id = c.id
 where c.id in (select value from json_each(?));`,
     );
-    return stmt.all(ids) as { id: number; stream: string | null }[];
+    return stmt.all(ids) as StreamRow[];
   }
 }

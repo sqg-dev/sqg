@@ -3,6 +3,8 @@
 // biome-ignore-all lint: generated code
 import type { Database, RunResult, Statement } from "better-sqlite3";
 
+export type UserSummary = { name: string; email: string | null };
+
 export class TestSqlite {
   private statements = new Map<string, Statement>();
 
@@ -222,15 +224,15 @@ export class TestSqlite {
     );
     return stmt.get();
   }
-  userSummaryOne(): { name: string; email: string | null }[] {
-    const stmt = this.prepare<[], { name: string; email: string | null }>(
+  userSummaryOne(): UserSummary[] {
+    const stmt = this.prepare<[], UserSummary>(
       "userSummaryOne",
       `SELECT name, email FROM users WHERE id = '1';`,
     );
     return stmt.all();
   }
-  userSummaryAll(): { name: string; email: string | null }[] {
-    const stmt = this.prepare<[], { name: string; email: string | null }>(
+  userSummaryAll(): UserSummary[] {
+    const stmt = this.prepare<[], UserSummary>(
       "userSummaryAll",
       "SELECT name, email FROM users;",
     );

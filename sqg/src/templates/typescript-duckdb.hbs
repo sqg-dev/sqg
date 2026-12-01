@@ -3,6 +3,10 @@
 // biome-ignore-all lint: generated code
 import { DuckDBListType, listValue, VARCHAR, INTEGER, BIGINT, DOUBLE, FLOAT, BOOLEAN, SMALLINT, TINYINT, type DuckDBConnection, type DuckDBMaterializedResult, type DuckDBAppender, type DuckDBDateValue, type DuckDBTimeValue, type DuckDBTimestampValue, type DuckDBBlobValue, type DuckDBValue } from "@duckdb/node-api";
 
+{{#each resultTypes}}
+export type {{namedResultType}} = { {{> columnTypes}} };
+
+{{/each}}
 export class {{className}} {
     
     constructor(private conn: DuckDBConnection) {}
@@ -189,7 +193,7 @@ export class {{className}} {
 {{#if isPluck~}}
 {{#if columns.length~}} {{{tsType (lookup columns 0)}}} {{else}}any{{/if~}}
 {{~else~}}
-{{#if columns.length}}{ {{> columnTypes}} }{{else}}any{{/if~}}
+{{#if namedResultType}}{{namedResultType}}{{else if columns.length}}{ {{> columnTypes}} }{{else}}any{{/if~}}
 {{/if~}}
 {{~else~}}
 any

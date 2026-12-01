@@ -185,6 +185,13 @@ export class SQLQuery {
   /** Final row-type identifier assigned by assignResultTypeNames (after introspection). */
   resultTypeName?: string;
 
+  /**
+   * The `:result=` name that applies to this query: its own, or the one given to
+   * another query of the same shape. Unlike `resultTypeName` it is not set for
+   * automatic full-table matches.
+   */
+  namedResultType?: string;
+
   constructor(
     public filename: string,
     public id: string,

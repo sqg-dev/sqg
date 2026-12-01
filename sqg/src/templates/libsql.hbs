@@ -8,6 +8,10 @@ interface RunResult {
     lastInsertRowid: bigint;
 }
 
+{{#each resultTypes}}
+export type {{namedResultType}} = { {{> columnTypes}} };
+
+{{/each}}
 export class {{className}} {
     constructor(private client: Client) {}
 
@@ -90,7 +94,7 @@ export class {{className}} {
 {{#if isPluck~}}
 {{#if columns.length~}} {{mapType (lookup columns 0)}} {{else}}unknown{{/if~}}
 {{~else~}}
-{{#if columns.length}}{ {{> columnTypes}} }{{else}}unknown{{/if~}}
+{{#if namedResultType}}{{namedResultType}}{{else if columns.length}}{ {{> columnTypes}} }{{else}}unknown{{/if~}}
 {{/if~}}
 {{~else~}}
 unknown

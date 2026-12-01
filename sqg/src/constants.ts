@@ -280,12 +280,12 @@ Modifiers:
   :batch        Generate a JDBC batch method for an EXEC (Java only)
   :appender     Generate bulk insert appender for TABLE annotation
   :source=Name  Mark a BASELINE block as the schema of a postgres source (Name)
-  :result=Name  Name (and share) the row type (Java only). Annotate ONE query
+  :result=Name  Name (and share) the row type (Java, TypeScript). Annotate ONE query
                 with :result=Name — every other query in the same file with the
                 same column shape automatically gets the same name; you do NOT
                 need to repeat the modifier on each query.
                 Without :result=, each query keeps its own per-query row type.
-                Exception: SELECT * matching a -- TABLE schema (same columns,
+                Exception (Java): SELECT * matching a -- TABLE schema (same columns,
                 same order) auto-uses the table's row type with no annotation.
 
 Generator config (sqg.yaml, under gen[].config):

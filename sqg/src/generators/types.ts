@@ -15,6 +15,14 @@ export interface Generator {
   rowType(query: SQLQuery): string;
   isCompatibleWith(engine: DbEngine): boolean;
   supportsAppenders(engine: DbEngine): boolean;
+  /** Whether `:result=Name` has an effect on the generated code. */
+  supportsNamedResults(): boolean;
+  /**
+   * Named row types for generators whose templates otherwise inline the row
+   * type, by query. Queries without an entry keep their default row type.
+   * @param takenNames - type names the generated file already declares
+   */
+  namedResultTypes(queries: SQLQuery[], takenNames: Set<string>): Map<SQLQuery, string>;
   template: string;
   getFilename(sqlFileName: string): string;
   getClassName(name: string): string;

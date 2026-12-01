@@ -69,6 +69,10 @@ export class JavaGenerator extends BaseGenerator {
     this.engine = engine;
   }
 
+  override supportsNamedResults(): boolean {
+    return true;
+  }
+
   override supportsAppenders(engine: DbEngine): boolean {
     return engine === "duckdb" || engine === "postgres";
   }

@@ -11,6 +11,10 @@ interface RunResult {
 // Statement type inferred from Database.prepare()
 type Statement = Awaited<ReturnType<Database['prepare']>>;
 
+{{#each resultTypes}}
+export type {{namedResultType}} = { {{> columnTypes}} };
+
+{{/each}}
 export class {{className}} {
     private statements = new Map<string, Statement>();
 
@@ -93,7 +97,7 @@ export class {{className}} {
 {{#if isPluck~}}
 {{#if columns.length~}} {{mapType (lookup columns 0)}} {{else}}unknown{{/if~}}
 {{~else~}}
-{{#if columns.length}}{ {{> columnTypes}} }{{else}}unknown{{/if~}}
+{{#if namedResultType}}{{namedResultType}}{{else if columns.length}}{ {{> columnTypes}} }{{else}}unknown{{/if~}}
 {{/if~}}
 {{~else~}}
 unknown

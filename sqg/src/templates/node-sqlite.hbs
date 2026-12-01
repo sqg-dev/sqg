@@ -8,6 +8,10 @@ interface RunResult {
     lastInsertRowid: number;
 }
 
+{{#each resultTypes}}
+export type {{namedResultType}} = { {{> columnTypes}} };
+
+{{/each}}
 export class {{className}} {
     private statements = new Map<string, StatementSync>();
 
@@ -92,7 +96,7 @@ export class {{className}} {
 {{#if isPluck~}}
 {{#if columns.length~}} {{mapType (lookup columns 0)}} {{else}}any{{/if~}}
 {{~else~}}
-{{#if columns.length}}{ {{> columnTypes}} }{{else}}any{{/if~}}
+{{#if namedResultType}}{{namedResultType}}{{else if columns.length}}{ {{> columnTypes}} }{{else}}any{{/if~}}
 {{/if~}}
 {{~else~}}
 any

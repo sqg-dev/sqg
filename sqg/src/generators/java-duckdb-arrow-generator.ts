@@ -23,6 +23,10 @@ export class JavaDuckDBArrowGenerator extends BaseGenerator {
     super(template, new JavaTypeMapper());
     this.javaGenerator = new JavaGenerator("templates/java-jdbc.hbs");
   }
+  override supportsNamedResults(): boolean {
+    return true;
+  }
+
   getFunctionName(id: string): string {
     return this.javaGenerator.getFunctionName(id);
   }

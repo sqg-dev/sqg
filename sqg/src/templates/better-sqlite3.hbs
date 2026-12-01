@@ -3,6 +3,10 @@
 // biome-ignore-all lint: generated code
 import type { Database, RunResult, Statement } from 'better-sqlite3';
 
+{{#each resultTypes}}
+export type {{namedResultType}} = { {{> columnTypes}} };
+
+{{/each}}
 export class {{className}} {
     private statements = new Map<string, Statement>();
 
@@ -87,7 +91,7 @@ export class {{className}} {
 {{#if isPluck~}}
 {{#if columns.length~}} {{mapType (lookup columns 0)}} {{else}}any{{/if~}}
 {{~else~}}
-{{#if columns.length}}{ {{> columnTypes}} }{{else}}any{{/if~}}
+{{#if namedResultType}}{{namedResultType}}{{else if columns.length}}{ {{> columnTypes}} }{{else}}any{{/if~}}
 {{/if~}}
 {{~else~}}
 any

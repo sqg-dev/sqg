@@ -40,6 +40,36 @@ export function resolveElementType(baseType: ColumnType): string {
   return typeMap[typeStr] || "VARCHAR";
 }
 
+/** Types the templates import, declare or use: a row type of that name would break the file. */
+const RESERVED_TYPE_NAMES = new Set([
+  // TypeScript built-ins
+  "Array",
+  "Awaited",
+  "Map",
+  "Object",
+  "Promise",
+  "Record",
+  "ReturnType",
+  // SQLite drivers
+  "Client",
+  "Database",
+  "DatabaseSync",
+  "InArgs",
+  "RunResult",
+  "Statement",
+  "StatementSync",
+  // DuckDB
+  "DuckDBAppender",
+  "DuckDBBlobValue",
+  "DuckDBConnection",
+  "DuckDBDateValue",
+  "DuckDBListType",
+  "DuckDBMaterializedResult",
+  "DuckDBTimeValue",
+  "DuckDBTimestampValue",
+  "DuckDBValue",
+]);
+
 export class TsGenerator extends BaseGenerator {
   constructor(template: string, engine?: DbEngine, driver?: string) {
     super(template, new TypeScriptTypeMapper(engine, false, driver));
@@ -57,6 +87,32 @@ export class TsGenerator extends BaseGenerator {
   }
   getClassName(name: string) {
     return pascalCase(name);
+  }
+
+  override supportsNamedResults(): boolean {
+    return true;
+  }
+
+  override namedResultTypes(queries: SQLQuery[], takenNames: Set<string>): Map<SQLQuery, string> {
+    const result = new Map<SQLQuery, string>();
+    const rejected = new Set<string>();
+    for (const q of queries) {
+      if (!q.namedResultType) continue;
+      const name = this.getClassName(q.namedResultType);
+      if (RESERVED_TYPE_NAMES.has(name) || takenNames.has(name)) {
+        rejected.add(name);
+      } else {
+        result.set(q, name);
+      }
+    }
+    // Not an error: the name may be fine for another language's generator.
+    for (const name of rejected) {
+      consola.warn(
+        `':result=${name}' is ignored in the generated TypeScript: the file already uses the ` +
+          "type name. Choose a different one to get a named row type.",
+      );
+    }
+    return result;
   }
 
   async beforeGenerate(

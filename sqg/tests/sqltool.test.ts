@@ -122,8 +122,9 @@ describe("sqg", () => {
       // CAST gives a type although the query matches no rows.
       expect(ts).toContain("ftsPluck(q: string): (number | null)[]");
       // Same :result= name, one query without rows: nullability is widened.
-      expect(ts).toContain("streamRows(stream: string): { id: number; stream: string | null }[]");
-      expect(ts).toContain("streamRowsByIds(ids: string): { id: number; stream: string | null }[]");
+      expect(ts).toContain("export type StreamRow = { id: number; stream: string | null };");
+      expect(ts).toContain("streamRows(stream: string): StreamRow[]");
+      expect(ts).toContain("streamRowsByIds(ids: string): StreamRow[]");
       expect(ts).not.toContain("unknown");
 
       // The generated code compiles under the strictest common settings,

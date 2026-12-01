@@ -8,6 +8,8 @@ interface RunResult {
   lastInsertRowid: bigint;
 }
 
+export type UserSummary = { name: string; email: string | null };
+
 export class TestSqlite {
   constructor(private client: Client) {}
 
@@ -239,18 +241,18 @@ export class TestSqlite {
     return (result.rows as unknown[])[0] as
       { class: string; type: string } | undefined;
   }
-  async userSummaryOne(): Promise<{ name: string; email: string | null }[]> {
+  async userSummaryOne(): Promise<UserSummary[]> {
     const result = await this.client.execute({
       sql: `SELECT name, email FROM users WHERE id = '1';`,
       args: [] as InArgs,
     });
-    return result.rows as unknown[] as { name: string; email: string | null }[];
+    return result.rows as unknown[] as UserSummary[];
   }
-  async userSummaryAll(): Promise<{ name: string; email: string | null }[]> {
+  async userSummaryAll(): Promise<UserSummary[]> {
     const result = await this.client.execute({
       sql: "SELECT name, email FROM users;",
       args: [] as InArgs,
     });
-    return result.rows as unknown[] as { name: string; email: string | null }[];
+    return result.rows as unknown[] as UserSummary[];
   }
 }

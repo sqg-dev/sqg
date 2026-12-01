@@ -327,8 +327,9 @@ getUserIds(): (number | null)[]
 ### :result=Name
 
 Names the row type returned by a query so multiple queries can share a single
-record/class. **Java only** in the current implementation — Python keeps its
-per-query row classes and TypeScript inlines anonymous types regardless.
+record/type. Supported in **Java** and **TypeScript** — Python keeps its
+per-query row classes. SQG warns when the modifier has no effect: no generator
+of the file supports it, or it is on a `:pluck` query or an `EXEC`.
 
 **Annotate one query, not all of them.** Putting `:result=Name` on *one*
 query is enough — every other query in the same file with the same column
@@ -353,7 +354,15 @@ public UserSummary getUserSummary(Integer id) throws SQLException { ... }
 public List<UserSummary> listUserSummaries() throws SQLException { ... }
 ```
 
-**Defaults.** Without `:result=`, each query keeps its own per-query row type
+```typescript
+// Both methods return the same exported type
+export type UserSummary = { name: string; email: string | null };
+getUserSummary(id: number): UserSummary | undefined
+listUserSummaries(): UserSummary[]
+```
+
+**Defaults.** Without `:result=`, TypeScript inlines the row type of each query.
+In Java, each query keeps its own per-query row type
 (e.g. `GetUserByIdResult`, `ListUsersResult`) — SQG does not invent a shared
 auto-name. The one exception is a **full-table match**: a `SELECT *` whose
 result columns exactly match a `-- TABLE <name>` annotation's introspected

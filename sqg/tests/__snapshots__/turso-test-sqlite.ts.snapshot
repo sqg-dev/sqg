@@ -11,6 +11,8 @@ interface RunResult {
 // Statement type inferred from Database.prepare()
 type Statement = Awaited<ReturnType<Database["prepare"]>>;
 
+export type UserSummary = { name: string; email: string | null };
+
 export class TestSqlite {
   private statements = new Map<string, Statement>();
 
@@ -239,18 +241,18 @@ export class TestSqlite {
     );
     return (await stmt.get()) as { class: string; type: string } | undefined;
   }
-  async userSummaryOne(): Promise<{ name: string; email: string | null }[]> {
+  async userSummaryOne(): Promise<UserSummary[]> {
     const stmt = await this.prepare(
       "userSummaryOne",
       `SELECT name, email FROM users WHERE id = '1';`,
     );
-    return (await stmt.all()) as { name: string; email: string | null }[];
+    return (await stmt.all()) as UserSummary[];
   }
-  async userSummaryAll(): Promise<{ name: string; email: string | null }[]> {
+  async userSummaryAll(): Promise<UserSummary[]> {
     const stmt = await this.prepare(
       "userSummaryAll",
       "SELECT name, email FROM users;",
     );
-    return (await stmt.all()) as { name: string; email: string | null }[];
+    return (await stmt.all()) as UserSummary[];
   }
 }
