@@ -41,7 +41,7 @@ class Users7Row:
 @dataclass(frozen=True)
 class ReservedWordTestRow:
     class_: str
-    type: str
+    type: str | None
 
 @dataclass(frozen=True)
 class UserSummaryOneRow:

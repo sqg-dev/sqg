@@ -202,12 +202,12 @@ export class TestSqlite {
       email: string | null;
     }[];
   }
-  reservedWordTest(): { class: string; type: string } | undefined {
+  reservedWordTest(): { class: string; type: string | null } | undefined {
     const stmt = this.prepare(
       "reserved_word_test",
       `SELECT name as class, email as type FROM users WHERE id = '1'`,
     );
-    return stmt.get() as { class: string; type: string } | undefined;
+    return stmt.get() as { class: string; type: string | null } | undefined;
   }
   userSummaryOne(): UserSummary[] {
     const stmt = this.prepare(

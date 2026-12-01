@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { SQLQuery, TableInfo } from "../src/sql-query";
 import { assignResultTypeNames, processProject, validateQueries } from "../src/sqltool";
@@ -115,9 +116,9 @@ describe("sqg", () => {
       expect(ts).toContain("leftJoin(): { id: number; customer_email: string | null }[]");
       // ...unless the WHERE clause makes it an inner join.
       expect(ts).toContain("leftJoinFiltered(email: string): { id: number; customer_email: string }[]");
-      // Subquery join and self-join: only the outer side is nullable.
+      // Self-join: nullability is per table, unless annotated.
       expect(ts).toMatch(
-        /leftJoinLatest\(\): \{\s*id: number;\s*stage: string;\s*latest_message_id: number \| null;\s*next_stage: string \| null;/,
+        /leftJoinLatest\(\): \{\s*id: number \| null;\s*stage: string;\s*latest_message_id: number \| null;\s*next_stage: string \| null;/,
       );
       // CAST gives a type although the query matches no rows.
       expect(ts).toContain("ftsPluck(q: string): (number | null)[]");
@@ -125,6 +126,35 @@ describe("sqg", () => {
       expect(ts).toContain("export type StreamRow = { id: number; stream: string | null };");
       expect(ts).toContain("streamRows(stream: string): StreamRow[]");
       expect(ts).toContain("streamRowsByIds(ids: string): StreamRow[]");
+      const columns = (query: string) =>
+        ts
+          .match(new RegExp(`\\b${query}\\([^)]*\\): \\{([^}]*)\\}`))?.[1]
+          .split(";")
+          .map((c) => c.trim())
+          .filter((c) => c !== "");
+      expect(columns("leftJoinSorted")).toEqual([
+        "id: number",
+        "stage: string",
+        "customer: number | null",
+        "cid: number | null",
+        "customer_email: string | null",
+      ]);
+      expect(columns("leftJoinGrouped")).toEqual([
+        "id: number",
+        "stage: string",
+        "email: string | null",
+      ]);
+      expect(columns("leftJoinUnindexed")).toEqual(["email: string", "stage: string | null"]);
+      expect(columns("rightJoin")).toEqual(["stage: string", "email: string | null"]);
+      expect(columns("fullJoin")).toEqual(["stage: string | null", "email: string | null"]);
+      expect(columns("leftJoinMaterialized")).toEqual(["email: string", "stage: string | null"]);
+      expect(columns("annotated")).toEqual([
+        "n: number",
+        "first_stage: string | null",
+        "label: string | null",
+        "customer: number",
+        "stage: string | null",
+      ]);
       expect(ts).not.toContain("unknown");
 
       // The generated code compiles under the strictest common settings,
@@ -145,6 +175,24 @@ describe("sqg", () => {
         .getPreEmitDiagnostics(program)
         .map((d) => ts_.flattenDiagnosticMessageText(d.messageText, "\n"));
       expect(diagnostics).toEqual([]);
+    });
+    it("rejects invalid result: annotations", async () => {
+      const run = (annotation: string) => {
+        const dir = mkdtempSync(join(tmpdir(), "sqg-annotations-"));
+        writeFileSync(
+          join(dir, "q.sql"),
+          `-- MIGRATE 1\ncreate table t (id integer primary key);\n\n/* QUERY q\n  result:\n    ${annotation}\n*/\nselect id from t;\n`,
+        );
+        writeFileSync(
+          join(dir, "sqg.yaml"),
+          "version: 1\nname: t\nsql:\n  - files: [q.sql]\n    gen:\n      - generator: typescript/sqlite/node\n        output: ./\n",
+        );
+        return processProject(join(dir, "sqg.yaml"));
+      };
+      await expect(run("id: text not null")).resolves.toHaveLength(1);
+      await expect(run("idd: not null")).rejects.toThrow(/annotates 'idd', which the query does not return/);
+      await expect(run("id: not")).rejects.toThrow(/Invalid result annotation 'not'/);
+      await expect(run("id: integer nul")).rejects.toThrow(/Invalid result annotation/);
     });
     it("handle sqlite with safeIntegers config (B6)", async () => {
       await handleProject("tests/test-sqlite-safe-integers.yaml", ["test-sqlite.ts"]);

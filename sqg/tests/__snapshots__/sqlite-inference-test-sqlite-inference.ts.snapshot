@@ -107,6 +107,13 @@ insert into search_index (conversation_id, body) values (1, 'refund please');`,
       ["ftsPluck", "ftsPluck"],
       ["streamRows", "streamRows"],
       ["streamRowsByIds", "streamRowsByIds"],
+      ["leftJoinSorted", "leftJoinSorted"],
+      ["leftJoinGrouped", "leftJoinGrouped"],
+      ["leftJoinUnindexed", "leftJoinUnindexed"],
+      ["rightJoin", "rightJoin"],
+      ["fullJoin", "fullJoin"],
+      ["leftJoinMaterialized", "leftJoinMaterialized"],
+      ["annotated", "annotated"],
     ]);
   }
 
@@ -128,7 +135,7 @@ where cu.email = ?;`,
     return stmt.all(email) as { id: number; customer_email: string }[];
   }
   leftJoinLatest(): {
-    id: number;
+    id: number | null;
     stage: string;
     latest_message_id: number | null;
     next_stage: string | null;
@@ -141,7 +148,7 @@ left join messages m on m.id = (select max(id) from messages where conversation_
 left join conversations n on n.id = c.id + 1;`,
     );
     return stmt.all() as {
-      id: number;
+      id: number | null;
       stage: string;
       latest_message_id: number | null;
       next_stage: string | null;
@@ -172,5 +179,89 @@ from conversations c join conversation_streams s on s.id = c.id
 where c.id in (select value from json_each(?));`,
     );
     return stmt.all(ids) as StreamRow[];
+  }
+  leftJoinSorted(): {
+    id: number;
+    stage: string;
+    customer: number | null;
+    cid: number | null;
+    customer_email: string | null;
+  }[] {
+    const stmt = this.prepare(
+      "leftJoinSorted",
+      `select c.id, c.stage, c.customer_id as customer, cu.id as cid, cu.email as customer_email
+from conversations c left join customers cu on cu.id = c.customer_id
+order by c.stage desc, c.id;`,
+    );
+    return stmt.all() as {
+      id: number;
+      stage: string;
+      customer: number | null;
+      cid: number | null;
+      customer_email: string | null;
+    }[];
+  }
+  leftJoinGrouped(): { id: number; stage: string; email: string | null }[] {
+    const stmt = this.prepare(
+      "leftJoinGrouped",
+      `select c.id, c.stage, cu.email
+from conversations c
+join messages m on m.conversation_id = c.id
+left join customers cu on cu.id = c.customer_id
+group by c.id
+order by count(*) desc, c.id;`,
+    );
+    return stmt.all() as { id: number; stage: string; email: string | null }[];
+  }
+  leftJoinUnindexed(): { email: string; stage: string | null }[] {
+    const stmt = this.prepare(
+      "leftJoinUnindexed",
+      "select cu.email, c.stage from customers cu left join conversations c on c.customer_id = cu.id;",
+    );
+    return stmt.all() as { email: string; stage: string | null }[];
+  }
+  rightJoin(): { stage: string; email: string | null }[] {
+    const stmt = this.prepare(
+      "rightJoin",
+      "select c.stage, cu.email from customers cu right join conversations c on c.customer_id = cu.id;",
+    );
+    return stmt.all() as { stage: string; email: string | null }[];
+  }
+  fullJoin(): { stage: string | null; email: string | null }[] {
+    const stmt = this.prepare(
+      "fullJoin",
+      "select c.stage, cu.email from customers cu full join conversations c on c.customer_id = cu.id;",
+    );
+    return stmt.all() as { stage: string | null; email: string | null }[];
+  }
+  leftJoinMaterialized(): { email: string; stage: string | null }[] {
+    const stmt = this.prepare(
+      "leftJoinMaterialized",
+      `select cu.email, x.stage
+from customers cu
+left join (select stage, id from conversations order by stage limit 5) x on x.id = cu.id;`,
+    );
+    return stmt.all() as { email: string; stage: string | null }[];
+  }
+  annotated(): {
+    n: number;
+    first_stage: string | null;
+    label: string | null;
+    customer: number;
+    stage: string | null;
+  }[] {
+    const stmt = this.prepare(
+      "annotated",
+      `select count(*) as n, min(stage) as first_stage, json_extract(stage, '$') as label,
+    customer_id as customer, stage
+from conversations where stage = 'nothing' group by stage;`,
+    );
+    return stmt.all() as {
+      n: number;
+      first_stage: string | null;
+      label: string | null;
+      customer: number;
+      stage: string | null;
+    }[];
   }
 }

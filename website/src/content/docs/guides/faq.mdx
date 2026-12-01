@@ -221,14 +221,16 @@ name: string
 
 With SQLite, columns from the nullable side of a `LEFT`/`RIGHT`/`FULL JOIN` are typed `| null` even
 when the table declares them `NOT NULL`. A `WHERE` clause that rules out NULL (e.g. `WHERE cu.email = ${email}`)
-makes them non-null again.
+makes them non-null again. This is decided per table: a table joined twice is nullable in both places, and if the
+outer join is on a subquery that SQLite materializes or on a virtual table, all table columns of the query are nullable.
+Use a [`result:` annotation](#can-i-override-inferred-types) with `not null` where you know better.
 
 ### Why is a SQLite column typed `unknown`?
 
 SQLite declares no type for expressions (`COUNT(*)`, `CASE`, view columns built from them, FTS5 columns).
 SQG then samples a row of the query against your `TESTDATA`. If the query returns no rows, the type is
-`unknown` and SQG prints a warning. Add `TESTDATA` that the query matches, or state the type with a `CAST`,
-which works without any rows:
+`unknown` and SQG prints a warning. Add `TESTDATA` that the query matches, annotate the column
+(see [below](#can-i-override-inferred-types)), or state the type with a `CAST`, which works without any rows:
 
 ```sql
 -- QUERY search :pluck
@@ -246,6 +248,9 @@ Yes, use block comment syntax with explicit type configuration:
 */
 SELECT COUNT(*) as count FROM users;
 ```
+
+Each entry is a type, a nullability, or both: `integer not null`, `integer` (nullable), `not null` or `null`. The last
+two keep the inferred type. Naming a column the query does not return is an error.
 
 ### How do I handle dynamic queries?
 

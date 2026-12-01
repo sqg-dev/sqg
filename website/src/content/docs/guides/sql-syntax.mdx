@@ -527,6 +527,13 @@ SELECT COUNT(*) as count, email FROM users GROUP BY email LIMIT 1;
 ```
 
 The YAML-like configuration allows explicit type overrides when automatic inference isn't sufficient.
+Each entry is a type, a nullability, or both:
+
+| Annotation | Effect |
+|------------|--------|
+| `integer not null` | Type and non-null |
+| `integer` or `integer null` | Type and nullable |
+| `not null` / `null` | Nullability only, the type stays inferred |
 
 ## Inline Comments
 

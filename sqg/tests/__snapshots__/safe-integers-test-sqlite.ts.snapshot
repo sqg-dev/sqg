@@ -217,8 +217,8 @@ export class TestSqlite {
     >("users7", "SELECT * FROM users WHERE name = ?");
     return stmt.all(name);
   }
-  reservedWordTest(): { class: string; type: string } | undefined {
-    const stmt = this.prepare<[], { class: string; type: string }>(
+  reservedWordTest(): { class: string; type: string | null } | undefined {
+    const stmt = this.prepare<[], { class: string; type: string | null }>(
       "reserved_word_test",
       `SELECT name as class, email as type FROM users WHERE id = '1'`,
     );

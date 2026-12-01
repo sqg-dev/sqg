@@ -34,9 +34,12 @@ select c.id, cu.email as customer_email
 from conversations c left join customers cu on cu.id = c.customer_id
 where cu.email = ${email};
 
--- LEFT JOIN on a subquery and on the same table twice: only the outer side
--- (latest_message_id, next_stage) is nullable.
--- QUERY leftJoinLatest
+-- LEFT JOIN on a subquery and on the same table twice. Nullability is per table,
+-- so the columns of c are nullable like those of n; `stage` is annotated.
+/* QUERY leftJoinLatest
+  result:
+    stage: not null
+*/
 select c.id, c.stage, m.id as latest_message_id, n.stage as next_stage
 from conversations c
 left join messages m on m.id = (select max(id) from messages where conversation_id = c.id)
@@ -63,3 +66,51 @@ where s.stream = ${stream};
 select c.id, cast(s.stream as text) as stream
 from conversations c join conversation_streams s on s.id = c.id
 where c.id in (select value from json_each(${ids}));
+
+-- Columns from both sides of a LEFT JOIN. Sorting and grouping pass the rows
+-- through other cursors, and aliases must not hide the declared nullability.
+-- QUERY leftJoinSorted
+select c.id, c.stage, c.customer_id as customer, cu.id as cid, cu.email as customer_email
+from conversations c left join customers cu on cu.id = c.customer_id
+order by c.stage desc, c.id;
+
+-- QUERY leftJoinGrouped
+select c.id, c.stage, cu.email
+from conversations c
+join messages m on m.conversation_id = c.id
+left join customers cu on cu.id = c.customer_id
+group by c.id
+order by count(*) desc, c.id;
+
+-- No index on the join column: SQLite would build an automatic one.
+-- QUERY leftJoinUnindexed
+select cu.email, c.stage from customers cu left join conversations c on c.customer_id = cu.id;
+
+-- QUERY rightJoin
+select c.stage, cu.email from customers cu right join conversations c on c.customer_id = cu.id;
+
+-- QUERY fullJoin
+select c.stage, cu.email from customers cu full join conversations c on c.customer_id = cu.id;
+
+-- The outer join is on a materialized subquery, which names no table: every
+-- table column is nullable unless annotated.
+/* QUERY leftJoinMaterialized
+  result:
+    email: not null
+*/
+select cu.email, x.stage
+from customers cu
+left join (select stage, id from conversations order by stage limit 5) x on x.id = cu.id;
+
+-- Annotations state what cannot be inferred: type, nullability or both.
+/* QUERY annotated
+  result:
+    n: integer not null
+    first_stage: text
+    label: text null
+    customer: not null
+    stage: null
+*/
+select count(*) as n, min(stage) as first_stage, json_extract(stage, '$') as label,
+    customer_id as customer, stage
+from conversations where stage = 'nothing' group by stage;

@@ -100,84 +100,57 @@ export const sqlite = new (class implements DatabaseEngine {
   }
 
   /**
-   * Which result columns can be NULL because they come from the nullable side
-   * of an outer join (LEFT/RIGHT/FULL), read from the query's bytecode.
+   * Tables whose columns can be NULL because they are on the nullable side of
+   * an outer join, or "unknown" if there is an outer join on something that is
+   * not a table (a materialized subquery or view, a virtual table).
    *
-   * SQLite reads every value of an outer-joined table through a cursor that it
-   * resets with `NullRow` when no row matches. That holds for plain tables,
-   * automatic indexes, materialized subqueries and flattened views alike, and
-   * SQLite drops the `NullRow` itself when it simplifies a LEFT JOIN to an
-   * inner join (e.g. `WHERE b.y = 'z'`). So a result register written by
-   * `Column`/`Rowid` on such a cursor (directly or through `Copy`/`SCopy`/
-   * `Move`), or by `IfNullRow`, is nullable. The analysis is flow-insensitive:
-   * a register reused for something else can only add nullability, never
-   * remove it.
+   * In the query's bytecode, SQLite calls `NullRow` on the cursor of an
+   * outer-joined table to make all its columns NULL. The cursor's `OpenRead`
+   * says which table (or index of it) it reads. SQLite also simplifies outer
+   * joins to inner joins, so a `WHERE` that rules out NULL leaves no `NullRow`.
+   * This is per table: if one is joined twice, once with an outer join, its
+   * columns are nullable in both roles.
    */
-  private outerJoinNullable(
-    db: Database,
-    sql: string,
-    params: unknown[],
-    count: number,
-  ): boolean[] {
-    const result = new Array<boolean>(count).fill(false);
-    let ops: { opcode: string; p1: number; p2: number; p3: number }[];
+  private outerJoinedTables(db: Database, sql: string, params: unknown[]): Set<string> | "unknown" {
+    const tables = new Set<string>();
+    // Automatic indexes are separate cursors, not traceable to their table.
+    const automaticIndex = db.pragma("automatic_index", { simple: true });
+    db.pragma("automatic_index = OFF");
     try {
-      ops = db.prepare(`EXPLAIN ${sql}`).all(...params) as typeof ops;
+      const ops = db.prepare(`EXPLAIN ${sql}`).all(...params) as {
+        opcode: string;
+        p1: number;
+        p2: number;
+        p3: number;
+      }[];
+      const databases = db.pragma("database_list") as { seq: number; name: string }[];
+      for (const [i, { opcode, p1: cursor }] of ops.entries()) {
+        if (opcode !== "NullRow") continue;
+        // The end of the subroutine that fills the set of an IN (…), not a join.
+        if (ops[i + 1]?.opcode === "Return") continue;
+        const opens = ops.filter(
+          (o) => /^(Open|VOpen|ReopenIdx)/.test(o.opcode) && o.p1 === cursor,
+        );
+        // The queue of a recursive CTE, not a join.
+        if (opens.length > 0 && opens.every((o) => o.opcode === "OpenPseudo")) continue;
+        if (opens.length === 0) return "unknown";
+        for (const open of opens) {
+          const schema = databases.find((d) => d.seq === open.p3)?.name;
+          if (!/^(OpenRead|ReopenIdx)$/.test(open.opcode) || !schema) return "unknown";
+          const table = db
+            .prepare(`SELECT tbl_name FROM "${schema}".sqlite_master WHERE rootpage = ?`)
+            .pluck()
+            .get(open.p2) as string | undefined;
+          if (!table) return "unknown";
+          tables.add(table);
+        }
+      }
     } catch (e) {
       consola.debug(`EXPLAIN failed; skipping outer-join nullability: ${(e as Error).message}`);
-      return result;
+    } finally {
+      db.pragma(`automatic_index = ${automaticIndex}`);
     }
-
-    const nullRowCursors = new Set(ops.filter((o) => o.opcode === "NullRow").map((o) => o.p1));
-    if (nullRowCursors.size === 0) return result;
-
-    // register → registers it was copied from, and whether some write puts a
-    // value from a NullRow cursor into it.
-    const copiedFrom = new Map<number, number[]>();
-    const fromNullRow = new Set<number>();
-    const addCopy = (dst: number, src: number) => {
-      const list = copiedFrom.get(dst) ?? [];
-      list.push(src);
-      copiedFrom.set(dst, list);
-    };
-    for (const o of ops) {
-      switch (o.opcode) {
-        case "Column":
-          if (nullRowCursors.has(o.p1)) fromNullRow.add(o.p3);
-          break;
-        case "Rowid":
-          if (nullRowCursors.has(o.p1)) fromNullRow.add(o.p2);
-          break;
-        case "IfNullRow":
-          fromNullRow.add(o.p3);
-          break;
-        case "Copy":
-        case "SCopy":
-          // Copy copies p3+1 registers; SCopy (p3 unused) copies one.
-          for (let i = 0; i <= (o.opcode === "Copy" ? o.p3 : 0); i++) addCopy(o.p2 + i, o.p1 + i);
-          break;
-        case "Move":
-          for (let i = 0; i < o.p3; i++) addCopy(o.p2 + i, o.p1 + i);
-          break;
-      }
-    }
-
-    const isNullable = (reg: number, seen = new Set<number>()): boolean => {
-      if (fromNullRow.has(reg)) return true;
-      if (seen.has(reg)) return false;
-      seen.add(reg);
-      return (copiedFrom.get(reg) ?? []).some((src) => isNullable(src, seen));
-    };
-
-    // Compound selects may emit several ResultRow instructions; a column is
-    // nullable if any of them can produce NULL for it.
-    for (const o of ops) {
-      if (o.opcode !== "ResultRow") continue;
-      for (let i = 0; i < Math.min(o.p2, count); i++) {
-        if (isNullable(o.p1 + i)) result[i] = true;
-      }
-    }
-    return result;
+    return tables;
   }
 
   /**
@@ -309,28 +282,32 @@ export const sqlite = new (class implements DatabaseEngine {
           info.length,
         );
         const probe = this.probeExpressionTypes(db, statement.sql, params, info);
-        const outerJoined = this.outerJoinNullable(db, statement.sql, params, info.length);
+        const outerJoined = this.outerJoinedTables(db, statement.sql, params);
 
         query.columns = info.map((col, i) => {
-          const colInfo = col.table ? data.get(col.table)?.get(col.name) : null;
+          // `name` may be an alias; `column` is the table's own name for it.
+          const colInfo = col.table ? data.get(col.table)?.get(col.column ?? col.name) : null;
           const probed = probe.columns[i];
+          const canBeNullRow =
+            col.table !== null && (outerJoined === "unknown" || outerJoined.has(col.table));
           return {
             name: col.name,
             type: col.type || castTypes[i] || probed.type || "unknown",
             // For real table columns, use schema info (PK is treated as non-null
-            // even though SQLite technically allows it). For expression columns,
-            // use the probe's observation: a non-null sample means non-null
-            // (e.g. COUNT/EXISTS), a null sample or no rows means nullable.
-            // Either way, a column from the nullable side of an outer join can
-            // be NULL whatever its declaration says.
+            // even though SQLite technically allows it), unless an outer join can
+            // make the whole row NULL. For expression columns, use the probe's
+            // observation: a non-null sample means non-null (e.g. COUNT/EXISTS),
+            // a null sample or no rows means nullable.
             nullable:
-              outerJoined[i] ||
+              canBeNullRow ||
               (col.table ? colInfo?.pk === 0 && colInfo?.notnull === 0 : probed.nullable),
             sourceTable: col.table ?? undefined,
           };
         });
 
-        const unknown = query.columns.filter((c) => c.type === "unknown").map((c) => `'${c.name}'`);
+        const unknown = query.columns
+          .filter((c) => c.type === "unknown" && !query.config?.getOverride(c.name)?.type)
+          .map((c) => `'${c.name}'`);
         if (unknown.length > 0) {
           consola.warn(
             `Column${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")} of '${query.id}' in ${query.filename} ` +
@@ -339,8 +316,8 @@ export const sqlite = new (class implements DatabaseEngine {
                   ? "the sampled row had NULL there"
                   : "the query returned no rows during introspection"
               }, and SQLite does not declare a type for expressions.\n` +
-              "  Add a TESTDATA block with rows the query matches, or give the expression an explicit " +
-              "type with CAST(expr AS TEXT|INTEGER|REAL).",
+              "  Add a TESTDATA block with rows the query matches, or state the type: with a 'result:' " +
+              `annotation (e.g. '${unknown[0].slice(1, -1)}: integer not null') or CAST(expr AS TEXT|INTEGER|REAL).`,
           );
         }
       }
