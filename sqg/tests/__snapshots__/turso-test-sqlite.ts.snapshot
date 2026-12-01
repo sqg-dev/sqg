@@ -130,7 +130,7 @@ export class TestSqlite {
       `select id from users where id = '1';`,
     );
     const row = (await stmt.get()) as Record<string, string> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as string) : undefined;
   }
   async users3(): Promise<string | undefined> {
     const stmt = await this.prepare(
@@ -138,12 +138,12 @@ export class TestSqlite {
       `select name from users where id = '1';`,
     );
     const row = (await stmt.get()) as Record<string, string> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as string) : undefined;
   }
   async allEmails(): Promise<(string | null)[]> {
     const stmt = await this.prepare("allEmails", "select email from users;");
     const rows = (await stmt.all()) as Record<string, string | null>[];
-    return rows.map((row) => Object.values(row)[0]);
+    return rows.map((row) => Object.values(row)[0] as string | null);
   }
   async existsAny(): Promise<number | undefined> {
     const stmt = await this.prepare(
@@ -151,12 +151,12 @@ export class TestSqlite {
       `select exists(select 1 from users where id = '1');`,
     );
     const row = (await stmt.get()) as Record<string, number> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as number) : undefined;
   }
   async countAll(): Promise<number | undefined> {
     const stmt = await this.prepare("countAll", "select count(*) from users;");
     const row = (await stmt.get()) as Record<string, number> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as number) : undefined;
   }
   async castSum(): Promise<number | undefined> {
     const stmt = await this.prepare(
@@ -164,7 +164,7 @@ export class TestSqlite {
       `select cast(count(*) as integer) as n from users where id = '1';`,
     );
     const row = (await stmt.get()) as Record<string, number> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as number) : undefined;
   }
   async existsNoSemi(): Promise<number | undefined> {
     const stmt = await this.prepare(
@@ -172,7 +172,7 @@ export class TestSqlite {
       `select exists(select 1 from users where id = '1')`,
     );
     const row = (await stmt.get()) as Record<string, number> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as number) : undefined;
   }
   async countTrailingWs(): Promise<number | undefined> {
     const stmt = await this.prepare(
@@ -180,7 +180,7 @@ export class TestSqlite {
       "select count(*) from users ;",
     );
     const row = (await stmt.get()) as Record<string, number> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as number) : undefined;
   }
   async getBigints(): Promise<
     { posts: number | null; total: number } | undefined

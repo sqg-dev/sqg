@@ -106,6 +106,45 @@ describe("sqg", () => {
       const py = read("test_sqlite_blob.py");
       expect(py).toContain("data: bytes");
     });
+    it("infers sqlite outer-join nullability, CAST types and shared :result= rows", async () => {
+      const [file] = await handleProject("tests/test-sqlite-inference.yaml", [
+        "test-sqlite-inference.ts",
+      ]);
+      const ts = readFileSync(file, "utf-8");
+      // LEFT JOIN side is nullable even for NOT NULL columns...
+      expect(ts).toContain("leftJoin(): { id: number; customer_email: string | null }[]");
+      // ...unless the WHERE clause makes it an inner join.
+      expect(ts).toContain("leftJoinFiltered(email: string): { id: number; customer_email: string }[]");
+      // Subquery join and self-join: only the outer side is nullable.
+      expect(ts).toMatch(
+        /leftJoinLatest\(\): \{\s*id: number;\s*stage: string;\s*latest_message_id: number \| null;\s*next_stage: string \| null;/,
+      );
+      // CAST gives a type although the query matches no rows.
+      expect(ts).toContain("ftsPluck(q: string): (number | null)[]");
+      // Same :result= name, one query without rows: nullability is widened.
+      expect(ts).toContain("streamRows(stream: string): { id: number; stream: string | null }[]");
+      expect(ts).toContain("streamRowsByIds(ids: string): { id: number; stream: string | null }[]");
+      expect(ts).not.toContain("unknown");
+
+      // The generated code compiles under the strictest common settings,
+      // including `noUncheckedIndexedAccess` (the :pluck code used to fail it).
+      const ts_ = await import("typescript");
+      const program = ts_.createProgram([file], {
+        strict: true,
+        noUncheckedIndexedAccess: true,
+        noEmit: true,
+        skipLibCheck: true,
+        target: ts_.ScriptTarget.ES2022,
+        module: ts_.ModuleKind.ESNext,
+        moduleResolution: ts_.ModuleResolutionKind.Bundler,
+        types: ["node"],
+        typeRoots: [`${process.cwd()}/node_modules/@types`],
+      });
+      const diagnostics = ts_
+        .getPreEmitDiagnostics(program)
+        .map((d) => ts_.flattenDiagnosticMessageText(d.messageText, "\n"));
+      expect(diagnostics).toEqual([]);
+    });
     it("handle sqlite with safeIntegers config (B6)", async () => {
       await handleProject("tests/test-sqlite-safe-integers.yaml", ["test-sqlite.ts"]);
     });

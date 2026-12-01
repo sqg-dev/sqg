@@ -126,14 +126,14 @@ RunResult
 {{#if isOne}}
 {{#if isPluck}}
 const row = await stmt.get({{> params}}) as Record<string, {{> rowType}}> | undefined;
-return row ? Object.values(row)[0] : undefined;
+return row ? Object.values(row)[0] as {{> rowType}} : undefined;
 {{else}}
 return await stmt.get({{> params}}) as {{> rowType}} | undefined;
 {{/if}}
 {{else}}
 {{#if isPluck}}
 const rows = await stmt.all({{> params}}) as Record<string, {{> rowType}}>[];
-return rows.map(row => Object.values(row)[0]);
+return rows.map(row => Object.values(row)[0] as {{> rowType}});
 {{else}}
 return await stmt.all({{> params}}) as ({{> rowType}})[];
 {{/if}}

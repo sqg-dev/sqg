@@ -1,0 +1,10 @@
+version: 1
+
+name: test-sqlite-inference
+
+sql:
+  - files:
+      - test-sqlite-inference.sql
+    gen:
+        - generator: typescript/sqlite/node
+          output: /tmp/sqlite-inference/

@@ -746,6 +746,8 @@ export function assignResultTypeNames(
     (q) => q.isQuery && !q.isPluck && !q.skipGenerateFunction && q.columns.length > 0,
   );
 
+  widenNamedResultNullability(eligible);
+
   for (const q of eligible) {
     const cols = effectiveColumns(q);
     const key = JSON.stringify(
@@ -872,6 +874,45 @@ export function assignResultTypeNames(
 function displayPath(fullPath: string, projectDir: string): string {
   const rel = relative(projectDir, fullPath);
   return rel && !rel.startsWith("..") ? rel : fullPath;
+}
+
+/**
+ * Queries that ask for the same `:result=` name and differ only in column
+ * nullability share one row type with the nullable columns of all of them.
+ * Nullability of SQLite expression columns comes partly from sampled rows, so
+ * the same select list can come out `string` in one query and `string | null`
+ * in another depending on the WHERE clause; widening is always safe for the
+ * caller, and the user asked for one type.
+ */
+function widenNamedResultNullability(queries: SQLQuery[]): void {
+  const byName = new Map<string, SQLQuery[]>();
+  for (const q of queries) {
+    if (!q.resultTypeOverride) continue;
+    const key = pascalCase(q.resultTypeOverride);
+    byName.set(key, [...(byName.get(key) ?? []), q]);
+  }
+  const shapeWithoutNullability = (q: SQLQuery) =>
+    JSON.stringify(
+      effectiveColumns(q).map((c) => ({
+        n: c.name,
+        t: c.type.toString(),
+        s: c.sourceTable ?? null,
+      })),
+    );
+  for (const group of byName.values()) {
+    if (group.length < 2) continue;
+    const shape = shapeWithoutNullability(group[0]);
+    if (!group.every((q) => shapeWithoutNullability(q) === shape)) continue;
+    const nullable = group[0].columns.map((_, i) =>
+      group.some((q) => effectiveColumns(q)[i].nullable),
+    );
+    // In place: validateQueries already captured these objects in allColumns.
+    for (const q of group) {
+      q.columns.forEach((c, i) => {
+        if (nullable[i]) c.nullable = true;
+      });
+    }
+  }
 }
 
 /** Resolve config-overridden column info, mirroring what validateQueries does for allColumns. */

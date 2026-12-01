@@ -219,6 +219,22 @@ name: string | null
 name: string
 ```
 
+With SQLite, columns from the nullable side of a `LEFT`/`RIGHT`/`FULL JOIN` are typed `| null` even
+when the table declares them `NOT NULL`. A `WHERE` clause that rules out NULL (e.g. `WHERE cu.email = ${email}`)
+makes them non-null again.
+
+### Why is a SQLite column typed `unknown`?
+
+SQLite declares no type for expressions (`COUNT(*)`, `CASE`, view columns built from them, FTS5 columns).
+SQG then samples a row of the query against your `TESTDATA`. If the query returns no rows, the type is
+`unknown` and SQG prints a warning. Add `TESTDATA` that the query matches, or state the type with a `CAST`,
+which works without any rows:
+
+```sql
+-- QUERY search :pluck
+SELECT DISTINCT CAST(conversation_id AS INTEGER) FROM search_index WHERE search_index MATCH ${q};
+```
+
 ### Can I override inferred types?
 
 Yes, use block comment syntax with explicit type configuration:

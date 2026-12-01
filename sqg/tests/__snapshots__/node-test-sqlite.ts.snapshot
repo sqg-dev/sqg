@@ -112,7 +112,7 @@ export class TestSqlite {
   users2(): string | undefined {
     const stmt = this.prepare("users2", `select id from users where id = '1';`);
     const row = stmt.get() as Record<string, string> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as string) : undefined;
   }
   users3(): string | undefined {
     const stmt = this.prepare(
@@ -120,12 +120,12 @@ export class TestSqlite {
       `select name from users where id = '1';`,
     );
     const row = stmt.get() as Record<string, string> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as string) : undefined;
   }
   allEmails(): (string | null)[] {
     const stmt = this.prepare("allEmails", "select email from users;");
     const rows = stmt.all() as Record<string, string | null>[];
-    return rows.map((row) => Object.values(row)[0]);
+    return rows.map((row) => Object.values(row)[0] as string | null);
   }
   existsAny(): number | undefined {
     const stmt = this.prepare(
@@ -133,12 +133,12 @@ export class TestSqlite {
       `select exists(select 1 from users where id = '1');`,
     );
     const row = stmt.get() as Record<string, number> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as number) : undefined;
   }
   countAll(): number | undefined {
     const stmt = this.prepare("countAll", "select count(*) from users;");
     const row = stmt.get() as Record<string, number> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as number) : undefined;
   }
   castSum(): number | undefined {
     const stmt = this.prepare(
@@ -146,7 +146,7 @@ export class TestSqlite {
       `select cast(count(*) as integer) as n from users where id = '1';`,
     );
     const row = stmt.get() as Record<string, number> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as number) : undefined;
   }
   existsNoSemi(): number | undefined {
     const stmt = this.prepare(
@@ -154,7 +154,7 @@ export class TestSqlite {
       `select exists(select 1 from users where id = '1')`,
     );
     const row = stmt.get() as Record<string, number> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as number) : undefined;
   }
   countTrailingWs(): number | undefined {
     const stmt = this.prepare(
@@ -162,7 +162,7 @@ export class TestSqlite {
       "select count(*) from users ;",
     );
     const row = stmt.get() as Record<string, number> | undefined;
-    return row ? Object.values(row)[0] : undefined;
+    return row ? (Object.values(row)[0] as number) : undefined;
   }
   getBigints(): { posts: number | null; total: number } | undefined {
     const stmt = this.prepare(

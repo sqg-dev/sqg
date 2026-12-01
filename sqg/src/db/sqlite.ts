@@ -100,20 +100,129 @@ export const sqlite = new (class implements DatabaseEngine {
   }
 
   /**
+   * Which result columns can be NULL because they come from the nullable side
+   * of an outer join (LEFT/RIGHT/FULL), read from the query's bytecode.
+   *
+   * SQLite reads every value of an outer-joined table through a cursor that it
+   * resets with `NullRow` when no row matches. That holds for plain tables,
+   * automatic indexes, materialized subqueries and flattened views alike, and
+   * SQLite drops the `NullRow` itself when it simplifies a LEFT JOIN to an
+   * inner join (e.g. `WHERE b.y = 'z'`). So a result register written by
+   * `Column`/`Rowid` on such a cursor (directly or through `Copy`/`SCopy`/
+   * `Move`), or by `IfNullRow`, is nullable. The analysis is flow-insensitive:
+   * a register reused for something else can only add nullability, never
+   * remove it.
+   */
+  private outerJoinNullable(
+    db: Database,
+    sql: string,
+    params: unknown[],
+    count: number,
+  ): boolean[] {
+    const result = new Array<boolean>(count).fill(false);
+    let ops: { opcode: string; p1: number; p2: number; p3: number }[];
+    try {
+      ops = db.prepare(`EXPLAIN ${sql}`).all(...params) as typeof ops;
+    } catch (e) {
+      consola.debug(`EXPLAIN failed; skipping outer-join nullability: ${(e as Error).message}`);
+      return result;
+    }
+
+    const nullRowCursors = new Set(ops.filter((o) => o.opcode === "NullRow").map((o) => o.p1));
+    if (nullRowCursors.size === 0) return result;
+
+    // register → registers it was copied from, and whether some write puts a
+    // value from a NullRow cursor into it.
+    const copiedFrom = new Map<number, number[]>();
+    const fromNullRow = new Set<number>();
+    const addCopy = (dst: number, src: number) => {
+      const list = copiedFrom.get(dst) ?? [];
+      list.push(src);
+      copiedFrom.set(dst, list);
+    };
+    for (const o of ops) {
+      switch (o.opcode) {
+        case "Column":
+          if (nullRowCursors.has(o.p1)) fromNullRow.add(o.p3);
+          break;
+        case "Rowid":
+          if (nullRowCursors.has(o.p1)) fromNullRow.add(o.p2);
+          break;
+        case "IfNullRow":
+          fromNullRow.add(o.p3);
+          break;
+        case "Copy":
+        case "SCopy":
+          // Copy copies p3+1 registers; SCopy (p3 unused) copies one.
+          for (let i = 0; i <= (o.opcode === "Copy" ? o.p3 : 0); i++) addCopy(o.p2 + i, o.p1 + i);
+          break;
+        case "Move":
+          for (let i = 0; i < o.p3; i++) addCopy(o.p2 + i, o.p1 + i);
+          break;
+      }
+    }
+
+    const isNullable = (reg: number, seen = new Set<number>()): boolean => {
+      if (fromNullRow.has(reg)) return true;
+      if (seen.has(reg)) return false;
+      seen.add(reg);
+      return (copiedFrom.get(reg) ?? []).some((src) => isNullable(src, seen));
+    };
+
+    // Compound selects may emit several ResultRow instructions; a column is
+    // nullable if any of them can produce NULL for it.
+    for (const o of ops) {
+      if (o.opcode !== "ResultRow") continue;
+      for (let i = 0; i < Math.min(o.p2, count); i++) {
+        if (isNullable(o.p1 + i)) result[i] = true;
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Types that SQLite itself assigns to expression columns, independent of any
+   * data: `CREATE TABLE … AS SELECT` gives each column the affinity of its
+   * expression, which is how an explicit `CAST(expr AS INTEGER)` (or TEXT,
+   * REAL) becomes a declared type. Returns "" where SQLite has no answer (e.g.
+   * COUNT(*), CASE, or NUMERIC affinity, which may hold integers or reals).
+   */
+  private castTypes(db: Database, sql: string, params: unknown[], count: number): string[] {
+    const result = new Array<string>(count).fill("");
+    const affinityTypes: Record<string, string> = { INT: "INTEGER", REAL: "REAL", TEXT: "TEXT" };
+    const table = "sqg_type_probe";
+    try {
+      db.prepare(`CREATE TEMP TABLE ${table} AS SELECT * FROM (${sql}) LIMIT 0`).run(...params);
+      try {
+        const info = db.pragma(`temp.table_info('${table}')`) as { cid: number; type: string }[];
+        for (const col of info) {
+          if (col.cid < count) result[col.cid] = affinityTypes[col.type] ?? "";
+        }
+      } finally {
+        db.exec(`DROP TABLE temp.${table}`);
+      }
+    } catch (e) {
+      consola.debug(`CREATE TABLE AS probe failed; skipping cast types: ${(e as Error).message}`);
+    }
+    return result;
+  }
+
+  /**
    * For columns where SQLite's columns() returned no type (any expression),
    * probe the storage class via typeof() against a single row of the query.
    * Returns the SQL type and observed nullability per column (in the same
-   * order as `info`). When the type cannot be inferred (no rows, or the
-   * sampled value was NULL), `type` is "" and the caller should fall back
-   * to "unknown" + nullable.
+   * order as `info`), and whether a row was sampled at all. When the type
+   * cannot be inferred (no rows, or the sampled value was NULL), `type` is ""
+   * and the caller should fall back to "unknown" + nullable.
    */
   private probeExpressionTypes(
     db: Database,
     sql: string,
     params: unknown[],
     info: { name: string; type: string | null }[],
-  ): { type: string; nullable: boolean }[] {
-    const result = info.map(() => ({ type: "", nullable: true }));
+  ): { columns: { type: string; nullable: boolean }[]; sampled: boolean } {
+    const columns = info.map(() => ({ type: "", nullable: true }));
+    const result = { columns, sampled: false };
     if (!info.some((c) => !c.type)) return result;
 
     // SQLite typeof() values: 'integer', 'real', 'text', 'blob', 'null'.
@@ -138,6 +247,7 @@ export const sqlite = new (class implements DatabaseEngine {
     try {
       const row = db.prepare(probeSql).get(...params) as Record<string, string> | undefined;
       if (!row) return result;
+      result.sampled = true;
       for (let i = 0; i < info.length; i++) {
         const t = row[`sqg_t${i}`];
         if (!t) continue;
@@ -146,7 +256,7 @@ export const sqlite = new (class implements DatabaseEngine {
           continue;
         }
         if (typeofMap[t]) {
-          result[i] = { type: typeofMap[t], nullable: false };
+          columns[i] = { type: typeofMap[t], nullable: false };
         }
       }
     } catch (e) {
@@ -190,22 +300,49 @@ export const sqlite = new (class implements DatabaseEngine {
         // COUNT(*), CAST, literals, arithmetic). For those, fall back to
         // probing storage class with the typeof() SQL function so we don't
         // emit `unknown` when a clear answer is available.
-        const probedTypes = this.probeExpressionTypes(db, statement.sql, params, info);
+        // An explicit CAST is honoured without needing any rows; only what is
+        // left after that depends on the sampled data.
+        const castTypes = this.castTypes(
+          db,
+          statement.sql.replace(/[\s;]+$/, ""),
+          params,
+          info.length,
+        );
+        const probe = this.probeExpressionTypes(db, statement.sql, params, info);
+        const outerJoined = this.outerJoinNullable(db, statement.sql, params, info.length);
 
         query.columns = info.map((col, i) => {
           const colInfo = col.table ? data.get(col.table)?.get(col.name) : null;
-          const probed = probedTypes[i];
+          const probed = probe.columns[i];
           return {
             name: col.name,
-            type: col.type || probed.type || "unknown",
+            type: col.type || castTypes[i] || probed.type || "unknown",
             // For real table columns, use schema info (PK is treated as non-null
             // even though SQLite technically allows it). For expression columns,
             // use the probe's observation: a non-null sample means non-null
             // (e.g. COUNT/EXISTS), a null sample or no rows means nullable.
-            nullable: col.table ? colInfo?.pk === 0 && colInfo?.notnull === 0 : probed.nullable,
+            // Either way, a column from the nullable side of an outer join can
+            // be NULL whatever its declaration says.
+            nullable:
+              outerJoined[i] ||
+              (col.table ? colInfo?.pk === 0 && colInfo?.notnull === 0 : probed.nullable),
             sourceTable: col.table ?? undefined,
           };
         });
+
+        const unknown = query.columns.filter((c) => c.type === "unknown").map((c) => `'${c.name}'`);
+        if (unknown.length > 0) {
+          consola.warn(
+            `Column${unknown.length > 1 ? "s" : ""} ${unknown.join(", ")} of '${query.id}' in ${query.filename} ` +
+              `typed as unknown: ${
+                probe.sampled
+                  ? "the sampled row had NULL there"
+                  : "the query returned no rows during introspection"
+              }, and SQLite does not declare a type for expressions.\n` +
+              "  Add a TESTDATA block with rows the query matches, or give the expression an explicit " +
+              "type with CAST(expr AS TEXT|INTEGER|REAL).",
+          );
+        }
       }
 
       if (query.isQuery) {
